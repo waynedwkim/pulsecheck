@@ -3,85 +3,133 @@ import dotenv from 'dotenv';
 import chalk from 'chalk';
 import path from 'path';
 import fs from 'fs';
-import { fetchSupabaseStats } from './fetchers/supabase';
-import { fetchAnalyticsStats } from './fetchers/analytics';
+import { fetchSupabaseStats, SupabaseStats } from './fetchers/supabase';
+import { fetchAnalyticsStats, AnalyticsStats } from './fetchers/analytics';
+import { VercelPlugin, VercelStats } from './plugins/vercel';
+import { StripePlugin, StripeStats } from './plugins/stripe';
 import { Analyst } from './core/analyst';
 
-// Try to load from fsm's .env.local for convenience
+// Load environment variables
 const fsmEnvPath = path.resolve(process.cwd(), '../fsm/.env.local');
 dotenv.config({ path: fsmEnvPath });
 dotenv.config();
 
-async function main() {
-    console.log(chalk.blue('🔎 AI Analyst: Starting Morning Briefing...'));
+interface AllStats {
+    supabase?: SupabaseStats;
+    analytics?: AnalyticsStats;
+    vercel?: VercelStats;
+    stripe?: StripeStats;
+}
 
+async function main() {
+    console.log(chalk.blue('🩺 Pulsecheck: Starting Health Check...'));
+
+    // Environment variables
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const gaPropertyId = '377441616'; // user's property ID
+    const gaPropertyId = process.env.GA_PROPERTY_ID || '377441616';
     const openaiKey = process.env.OPENAI_API_KEY;
+    const vercelToken = process.env.VERCEL_TOKEN;
+    const vercelProjectId = process.env.VERCEL_PROJECT_ID;
+    const stripeKey = process.env.STRIPE_SECRET_KEY;
 
     const serviceAccountPath = path.resolve(process.cwd(), 'service-account.json');
-    let googleCreds = null;
-    if (fs.existsSync(serviceAccountPath)) {
-        googleCreds = fs.readFileSync(serviceAccountPath, 'utf-8');
+    let googleCreds = fs.existsSync(serviceAccountPath)
+        ? fs.readFileSync(serviceAccountPath, 'utf-8')
+        : null;
+
+    const stats: AllStats = {};
+    let promptData = '';
+
+    // ============ PLUGIN: Supabase ============
+    if (supabaseUrl && supabaseKey) {
+        console.log(chalk.yellow('⏳ [Supabase] Fetching database stats...'));
+        try {
+            stats.supabase = await fetchSupabaseStats(supabaseUrl, supabaseKey);
+            console.log(chalk.green(`✅ [Supabase] ${stats.supabase.activeUsers30d} active users`));
+            promptData += `
+**Database (Supabase):**
+- Total Users: ${stats.supabase.totalUsers}
+- Active Users (30d): ${stats.supabase.activeUsers30d}
+- New Users (24h): ${stats.supabase.newUsers24h}
+- Paid Workspaces: ${stats.supabase.paidWorkspaces}`;
+        } catch (e: any) {
+            console.log(chalk.red(`❌ [Supabase] Error: ${e.message}`));
+        }
+    } else {
+        console.log(chalk.gray('⚠️ [Supabase] Skipped (no credentials)'));
     }
 
-    // MOCK DATA FALLBACK
-    const mockDbStats = { totalUsers: 1542, activeUsers30d: 320, newUsers24h: 12, paidWorkspaces: 5 };
-    const mockGaStats = { activeUsers30d: 5400, activeUsers7d: 1200, sessions30d: 8500, bounceRate: 45 };
-
-    if (!supabaseUrl || !supabaseKey) {
-        console.log(chalk.yellow('⚠️ Missing Supabase Keys. Switched to MOCK DATA mode for demo.'));
+    // ============ PLUGIN: Google Analytics ============
+    if (googleCreds) {
+        console.log(chalk.yellow('⏳ [GA4] Fetching analytics...'));
+        try {
+            stats.analytics = await fetchAnalyticsStats(gaPropertyId, googleCreds);
+            console.log(chalk.green(`✅ [GA4] ${stats.analytics.activeUsers30d} visitors`));
+            promptData += `
+**Analytics (GA4):**
+- Active Users (30d): ${stats.analytics.activeUsers30d}
+- Active Users (7d): ${stats.analytics.activeUsers7d}
+- Sessions (30d): ${stats.analytics.sessions30d}`;
+        } catch (e: any) {
+            console.log(chalk.red(`❌ [GA4] Error: ${e.message}`));
+        }
+    } else {
+        console.log(chalk.gray('⚠️ [GA4] Skipped (no service-account.json)'));
     }
 
-    try {
-        let dbStats = mockDbStats; // default to mock
-        let gaStats = mockGaStats; // default to mock
-
-        // 1. Fetch Supabase (Real)
-        if (supabaseUrl && supabaseKey) {
-            console.log(chalk.yellow('⏳ Fetching Database Stats...'));
-            try {
-                dbStats = await fetchSupabaseStats(supabaseUrl, supabaseKey);
-                console.log(chalk.green(`✅ DB Stats: ${dbStats.activeUsers30d} Active Users (30d)`));
-            } catch (e) {
-                console.error(chalk.red('❌ DB Fetch Error, using mock:'), e);
-            }
+    // ============ PLUGIN: Vercel ============
+    if (vercelToken) {
+        console.log(chalk.yellow('⏳ [Vercel] Fetching deployment status...'));
+        try {
+            const vercel = new VercelPlugin(vercelToken, vercelProjectId);
+            stats.vercel = await vercel.fetch();
+            console.log(chalk.green(`✅ [Vercel] Last deploy: ${stats.vercel.lastDeploymentStatus}`));
+            promptData += vercel.formatForPrompt(stats.vercel);
+        } catch (e: any) {
+            console.log(chalk.red(`❌ [Vercel] Error: ${e.message}`));
         }
+    } else {
+        console.log(chalk.gray('⚠️ [Vercel] Skipped (no VERCEL_TOKEN)'));
+    }
 
-        // 2. Fetch GA4 (Real)
-        if (googleCreds) {
-            console.log(chalk.yellow('⏳ Fetching Analytics Data...'));
-            try {
-                gaStats = await fetchAnalyticsStats(gaPropertyId, googleCreds);
-                console.log(chalk.green(`✅ GA Stats: ${gaStats.activeUsers30d} Visitors (30d)`));
-            } catch (e) {
-                console.error(chalk.red('❌ GA Fetch Error, using mock:'), e);
-            }
-        } else {
-            console.log(chalk.gray('⚠️ Skipping GA4 (No service-account.json found). Using Mock GA data.'));
+    // ============ PLUGIN: Stripe ============
+    if (stripeKey) {
+        console.log(chalk.yellow('⏳ [Stripe] Fetching revenue metrics...'));
+        try {
+            const stripe = new StripePlugin(stripeKey);
+            stats.stripe = await stripe.fetch();
+            console.log(chalk.green(`✅ [Stripe] MRR: $${stats.stripe.mrr}`));
+            promptData += stripe.formatForPrompt(stats.stripe);
+        } catch (e: any) {
+            console.log(chalk.red(`❌ [Stripe] Error: ${e.message}`));
         }
+    } else {
+        console.log(chalk.gray('⚠️ [Stripe] Skipped (no STRIPE_SECRET_KEY)'));
+    }
 
-        // 3. Analyze (Real AI vs Mock Response)
-        if (openaiKey) {
-            console.log(chalk.magenta('🧠 AI Analyst is thinking...'));
+    // ============ AI ANALYSIS ============
+    if (!promptData) {
+        console.log(chalk.red('\n❌ No data collected. Please configure at least one integration.'));
+        console.log(chalk.gray('See README.md for setup instructions.'));
+        return;
+    }
+
+    if (openaiKey) {
+        console.log(chalk.magenta('\n🧠 AI Analyst is thinking...'));
+        try {
             const analyst = new Analyst(openaiKey);
-            const report = await analyst.generateReport(dbStats, gaStats);
+            const report = await analyst.generateReportFromRaw(promptData);
 
-            console.log('\n' + chalk.white.bold('--------------------------------------------------'));
+            console.log('\n' + chalk.white.bold('━'.repeat(50)));
             console.log(report);
-            console.log(chalk.white.bold('--------------------------------------------------'));
-        } else {
-            console.log(chalk.yellow('\n⚠️ No OpenAI Key provided. Showing MOCK AI Response.'));
-            console.log(chalk.gray('--- Mock AI Response (Demo) ---'));
-            console.log(chalk.white(`📉 Daily Health Check
-* Traffic is healthy (${gaStats.activeUsers30d} visitors) but conversion is low.
-* You have ${dbStats.totalUsers} total users but only ${dbStats.activeUsers30d} are active. Retention is bleeding.
-* 5 Paid workspaces is low for this traffic volume. Something is broken in the pricing funnel.`));
+            console.log(chalk.white.bold('━'.repeat(50)));
+        } catch (e: any) {
+            console.log(chalk.red(`❌ [AI] Error: ${e.message}`));
         }
-
-    } catch (error) {
-        console.error(chalk.red('🔥 Critical Error:'), error);
+    } else {
+        console.log(chalk.yellow('\n⚠️ No OPENAI_API_KEY. Showing raw data:'));
+        console.log(promptData);
     }
 }
 

@@ -10,40 +10,52 @@ export class Analyst {
         this.openai = new OpenAI({ apiKey });
     }
 
+    /**
+     * Generate report from structured stats (legacy)
+     */
     async generateReport(supabase: SupabaseStats, ga: AnalyticsStats): Promise<string> {
-        const prompt = `
-You are a Brutal but Insightful Data Analyst for a SaaS founder.
-Analyze the following daily metrics and provide a "Morning Briefing".
-
-**Data:**
+        const dataStr = `
 - Total Users: ${supabase.totalUsers}
 - New Users (24h): ${supabase.newUsers24h}
 - Paid Workspaces: ${supabase.paidWorkspaces}
-- Active Users (30d - Actions): ${supabase.activeUsers30d}
-- Active Users (GA4 30d - Visits): ${ga.activeUsers30d}
-- Sessions (30d): ${ga.sessions30d}
-- Bounce Rate: ${ga.bounceRate}%
+- Active Users (30d - DB): ${supabase.activeUsers30d}
+- Active Users (30d - GA4): ${ga.activeUsers30d}
+- Sessions (30d): ${ga.sessions30d}`;
 
-**Instructions:**
-1. **Be Concise:** Maximum 3 bullet points. No fluffy intros.
-2. **Be Insightful:** Compare "Active Actions" (Supabase) vs "Active Visits" (GA4). If Visits > Actions, complain that users are "Just looking" (Conversion problem).
-3. **Be Brutal:** If growth is 0, say it. Don't sugarcoat.
-4. **Tone:** Professional but slightly cynical/urgent. Like a co-founder who is worried.
+        return this.generateReportFromRaw(dataStr);
+    }
+
+    /**
+     * Generate report from raw prompt data (new plugin system)
+     */
+    async generateReportFromRaw(dataStr: string): Promise<string> {
+        const prompt = `
+You are a Brutally Honest SaaS Health Analyst.
+Analyze these metrics and give a "Daily Health Check" briefing.
+
+${dataStr}
+
+**Rules:**
+1. Maximum 4 bullet points. Be concise.
+2. If numbers are bad, say it plainly. No sugarcoating.
+3. Compare metrics to find gaps (e.g., high traffic but low signups = conversion problem).
+4. If deployment failed or payments are failing, ALERT immediately.
+5. Tone: Professional but urgent, like a worried co-founder.
 
 **Format:**
 # 📉 Daily Health Check
 *   [Insight 1]
 *   [Insight 2]
 *   [Insight 3]
+*   [Insight 4 - if needed]
 `;
 
-
-
-
         const response = await this.openai.chat.completions.create({
-            model: 'gpt-5-nano', // Validated: OpenAI's efficient reasoning model
-            messages: [{ role: 'system', content: 'You are a helpful analyst.' }, { role: 'user', content: prompt }],
-            // Note: gpt-5-nano only supports temperature=1 (default), so we omit it
+            model: 'gpt-5-nano',
+            messages: [
+                { role: 'system', content: 'You are a helpful analyst.' },
+                { role: 'user', content: prompt }
+            ],
         });
 
         return response.choices[0].message?.content || 'Error generating report.';
