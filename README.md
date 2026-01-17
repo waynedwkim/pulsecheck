@@ -26,6 +26,7 @@ npm start
 | **Google Analytics** | Traffic, Sessions | `GA_PROPERTY_ID` + `service-account.json` |
 | **Vercel** | Deployments, Errors | `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` |
 | **Stripe** | MRR, Subscribers, Churn | `STRIPE_SECRET_KEY` |
+| **Paddle** | MRR, Subscribers, Revenue | `PADDLE_API_KEY` |
 
 > 💡 You only need to configure the integrations you use. Pulsecheck skips unconfigured ones.
 

@@ -7,6 +7,7 @@ import { fetchSupabaseStats, SupabaseStats } from './fetchers/supabase';
 import { fetchAnalyticsStats, AnalyticsStats } from './fetchers/analytics';
 import { VercelPlugin, VercelStats } from './plugins/vercel';
 import { StripePlugin, StripeStats } from './plugins/stripe';
+import { PaddlePlugin, PaddleStats } from './plugins/paddle';
 import { Analyst } from './core/analyst';
 
 // Load environment variables
@@ -32,6 +33,7 @@ async function main() {
     const vercelToken = process.env.VERCEL_TOKEN;
     const vercelProjectId = process.env.VERCEL_PROJECT_ID;
     const stripeKey = process.env.STRIPE_SECRET_KEY;
+    const paddleKey = process.env.PADDLE_API_KEY;
 
     const serviceAccountPath = path.resolve(process.cwd(), 'service-account.json');
     let googleCreds = fs.existsSync(serviceAccountPath)
@@ -106,6 +108,21 @@ async function main() {
         }
     } else {
         console.log(chalk.gray('⚠️ [Stripe] Skipped (no STRIPE_SECRET_KEY)'));
+    }
+
+    // ============ PLUGIN: Paddle ============
+    if (paddleKey) {
+        console.log(chalk.yellow('⏳ [Paddle] Fetching revenue metrics...'));
+        try {
+            const paddle = new PaddlePlugin(paddleKey);
+            const paddleStats = await paddle.fetch();
+            console.log(chalk.green(`✅ [Paddle] MRR: $${paddleStats.mrr}`));
+            promptData += paddle.formatForPrompt(paddleStats);
+        } catch (e: any) {
+            console.log(chalk.red(`❌ [Paddle] Error: ${e.message}`));
+        }
+    } else {
+        console.log(chalk.gray('⚠️ [Paddle] Skipped (no PADDLE_API_KEY)'));
     }
 
     // ============ AI ANALYSIS ============
