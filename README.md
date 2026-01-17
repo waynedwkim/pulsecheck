@@ -27,6 +27,7 @@ npm start
 | **Vercel** | Deployments, Errors | `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` |
 | **Stripe** | MRR, Subscribers, Churn | `STRIPE_SECRET_KEY` |
 | **Paddle** | MRR, Subscribers, Revenue | `PADDLE_API_KEY` |
+| **PostHog** | Events, Users, Funnels | `POSTHOG_API_KEY`, `POSTHOG_PROJECT_ID` |
 
 > 💡 You only need to configure the integrations you use. Pulsecheck skips unconfigured ones.
 

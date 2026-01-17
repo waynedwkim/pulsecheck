@@ -8,6 +8,7 @@ import { fetchAnalyticsStats, AnalyticsStats } from './fetchers/analytics';
 import { VercelPlugin, VercelStats } from './plugins/vercel';
 import { StripePlugin, StripeStats } from './plugins/stripe';
 import { PaddlePlugin, PaddleStats } from './plugins/paddle';
+import { PostHogPlugin, PostHogStats } from './plugins/posthog';
 import { Analyst } from './core/analyst';
 
 // Load environment variables
@@ -34,6 +35,8 @@ async function main() {
     const vercelProjectId = process.env.VERCEL_PROJECT_ID;
     const stripeKey = process.env.STRIPE_SECRET_KEY;
     const paddleKey = process.env.PADDLE_API_KEY;
+    const posthogKey = process.env.POSTHOG_API_KEY;
+    const posthogProjectId = process.env.POSTHOG_PROJECT_ID;
 
     const serviceAccountPath = path.resolve(process.cwd(), 'service-account.json');
     let googleCreds = fs.existsSync(serviceAccountPath)
@@ -123,6 +126,21 @@ async function main() {
         }
     } else {
         console.log(chalk.gray('⚠️ [Paddle] Skipped (no PADDLE_API_KEY)'));
+    }
+
+    // ============ PLUGIN: PostHog ============
+    if (posthogKey && posthogProjectId) {
+        console.log(chalk.yellow('⏳ [PostHog] Fetching product analytics...'));
+        try {
+            const posthog = new PostHogPlugin(posthogKey, posthogProjectId);
+            const posthogStats = await posthog.fetch();
+            console.log(chalk.green(`✅ [PostHog] ${posthogStats.uniqueUsers7d} unique users (7d)`));
+            promptData += posthog.formatForPrompt(posthogStats);
+        } catch (e: any) {
+            console.log(chalk.red(`❌ [PostHog] Error: ${e.message}`));
+        }
+    } else {
+        console.log(chalk.gray('⚠️ [PostHog] Skipped (no POSTHOG_API_KEY or POSTHOG_PROJECT_ID)'));
     }
 
     // ============ AI ANALYSIS ============
